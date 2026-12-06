@@ -1,0 +1,48 @@
+name: caller_recorder
+description: Personal-use Android call recorder with legal consent notice.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State management
+  provider: ^6.1.2
+
+  # Call state detection
+  phone_state: ^1.0.4
+
+  # Audio recording & playback
+  record: ^5.1.2
+  just_audio: ^0.9.40
+
+  # Foreground service & persistent notification
+  flutter_foreground_task: ^8.10.0
+
+  # Local persistence & file system
+  sqflite: ^2.3.3+1
+  path: ^1.9.0
+  path_provider: ^2.1.4
+  shared_preferences: ^2.3.2
+
+  # Permissions & sharing
+  permission_handler: ^11.3.1
+  share_plus: ^10.0.2
+
+  # Formatting
+  intl: ^0.19.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/audio/recording_notice.wav
+
