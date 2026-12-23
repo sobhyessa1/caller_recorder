@@ -77,6 +77,9 @@ class RecordingProvider extends ChangeNotifier {
     _callSub = _callDetectionService.callEvents.listen(_handleCallEvent);
     if (hasCorePermissions) {
       _callDetectionService.startListening();
+      if (autoRecordEnabled) {
+        unawaited(_notificationService.startStandbyService());
+      }
     }
   }
 
@@ -84,6 +87,9 @@ class RecordingProvider extends ChangeNotifier {
     _permissionStatuses = await PermissionsHelper.checkAllStatuses();
     if (hasCorePermissions) {
       _callDetectionService.startListening();
+      if (autoRecordEnabled) {
+        unawaited(_notificationService.startStandbyService());
+      }
     }
     notifyListeners();
   }
@@ -96,7 +102,6 @@ class RecordingProvider extends ChangeNotifier {
         searchQuery: _searchQuery,
       );
       _totalStorageBytes = await _repository.getTotalStorageBytes();
-      _errorMessage = null;
     } catch (e) {
       _errorMessage = 'Failed to load recordings: $e';
     } finally {
@@ -108,6 +113,10 @@ class RecordingProvider extends ChangeNotifier {
   void setSearchQuery(String query) {
     _searchQuery = query;
     loadRecordings();
+  }
+
+  Future<void> startManualRecording() async {
+    await _startCallRecording('Manual Test');
   }
 
   Future<void> _handleCallEvent(CallEvent event) async {
@@ -133,7 +142,7 @@ class RecordingProvider extends ChangeNotifier {
 
     try {
       _errorMessage = null;
-      if (autoSpeakerEnabled) {
+      if (autoSpeakerEnabled && contactNumber != 'Manual Test') {
         await _audioManagerService.enableSpeakerphone();
       }
       await _notificationService.startRecordingNotification(
@@ -142,13 +151,13 @@ class RecordingProvider extends ChangeNotifier {
       await _recordingService.startRecording(
         contactNumber: contactNumber,
         quality: audioQuality,
-        playNotice: playNoticeEnabled,
+        playNotice: playNoticeEnabled && contactNumber != 'Manual Test',
       );
       _isRecording = true;
       _activeCallNumber = contactNumber;
       notifyListeners();
     } catch (e) {
-      _errorMessage = e.toString();
+      _errorMessage = 'Recording failed: $e';
       await _notificationService.stopRecordingNotification();
       await _audioManagerService.restoreAudioState();
       _isRecording = false;

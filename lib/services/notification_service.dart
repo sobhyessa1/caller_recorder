@@ -63,28 +63,69 @@ class NotificationService {
     _initialized = true;
   }
 
+  Future<void> startStandbyService() async {
+    try {
+      if (await FlutterForegroundTask.isRunningService) {
+        return;
+      }
+      await FlutterForegroundTask.startService(
+        serviceId: 1001,
+        notificationTitle: 'Caller Recorder',
+        notificationText: 'Ready to record calls automatically',
+        callback: startForegroundCallback,
+      );
+    } catch (_) {
+      // Non-fatal in unit tests or unsupported environments.
+    }
+  }
+
   Future<void> startRecordingNotification({String? contactLabel}) async {
     final text = contactLabel != null && contactLabel.isNotEmpty
         ? 'Recording call with $contactLabel'
         : 'Recording call...';
 
-    await FlutterForegroundTask.startService(
-      serviceId: 1001,
-      notificationTitle: 'Recording call...',
-      notificationText: text,
-      notificationButtons: const [
-        NotificationButton(
-          id: AppConstants.stopActionId,
-          text: 'Stop',
-        ),
-      ],
-      callback: startForegroundCallback,
-    );
+    try {
+      if (await FlutterForegroundTask.isRunningService) {
+        await FlutterForegroundTask.updateService(
+          notificationTitle: 'Recording call...',
+          notificationText: text,
+          notificationButtons: const [
+            NotificationButton(
+              id: AppConstants.stopActionId,
+              text: 'Stop',
+            ),
+          ],
+        );
+      } else {
+        await FlutterForegroundTask.startService(
+          serviceId: 1001,
+          notificationTitle: 'Recording call...',
+          notificationText: text,
+          notificationButtons: const [
+            NotificationButton(
+              id: AppConstants.stopActionId,
+              text: 'Stop',
+            ),
+          ],
+          callback: startForegroundCallback,
+        );
+      }
+    } catch (_) {
+      // Do not block recording if Android restricts starting service from background.
+    }
   }
 
   Future<void> stopRecordingNotification() async {
-    if (await FlutterForegroundTask.isRunningService) {
-      await FlutterForegroundTask.stopService();
+    try {
+      if (await FlutterForegroundTask.isRunningService) {
+        await FlutterForegroundTask.updateService(
+          notificationTitle: 'Caller Recorder',
+          notificationText: 'Ready to record calls automatically',
+          notificationButtons: const [],
+        );
+      }
+    } catch (_) {
+      // Non-fatal.
     }
   }
 }

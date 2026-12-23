@@ -194,6 +194,23 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () {
+          if (provider.isRecording) {
+            provider.stopCurrentRecording();
+          } else {
+            provider.startManualRecording();
+          }
+        },
+        backgroundColor: provider.isRecording
+            ? theme.colorScheme.error
+            : theme.colorScheme.primary,
+        foregroundColor: provider.isRecording
+            ? theme.colorScheme.onError
+            : theme.colorScheme.onPrimary,
+        icon: Icon(provider.isRecording ? Icons.stop : Icons.mic),
+        label: Text(provider.isRecording ? 'Stop' : 'Record'),
+      ),
     );
   }
 }
