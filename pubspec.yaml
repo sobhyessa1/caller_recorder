@@ -49,3 +49,5 @@ flutter:
 dependency_overrides:
   # record_android >= 1.5.x uses `android.flutter` which requires Flutter 3.27+
   record_android: 1.3.0
+  # Match record_linux 0.7.2 / record_android 1.3.0 interface version
+  record_platform_interface: 1.2.0
