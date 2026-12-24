@@ -2,8 +2,8 @@ import 'package:flutter/services.dart';
 
 import '../core/constants.dart';
 
-/// Controls Android [AudioManager] via platform channel to route call audio
-/// through the speakerphone for reliable mic+speaker capture on Android 10+.
+/// Controls Android [AudioManager], headset checks, and AccessibilityService
+/// helper state via the native platform channel.
 class AudioManagerService {
   static const MethodChannel _channel = MethodChannel(AppConstants.audioChannel);
 
@@ -13,6 +13,8 @@ class AudioManagerService {
       return result ?? false;
     } on PlatformException {
       return false;
+    } on MissingPluginException {
+      return false;
     }
   }
 
@@ -21,7 +23,40 @@ class AudioManagerService {
       await _channel.invokeMethod<bool>('restoreAudioState');
     } on PlatformException {
       // Ignore if already restored or unavailable.
+    } on MissingPluginException {
+      // Ignore in unit tests or unsupported platforms.
+    }
+  }
+
+  Future<bool> isHeadsetConnected() async {
+    try {
+      final result = await _channel.invokeMethod<bool>('isHeadsetConnected');
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> isAccessibilityEnabled() async {
+    try {
+      final result = await _channel.invokeMethod<bool>('isAccessibilityEnabled');
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<void> openAccessibilitySettings() async {
+    try {
+      await _channel.invokeMethod<bool>('openAccessibilitySettings');
+    } on PlatformException {
+      // Ignore if unavailable.
+    } on MissingPluginException {
+      // Ignore in unsupported environments.
     }
   }
 }
-

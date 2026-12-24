@@ -15,6 +15,7 @@ class AppConstants {
   static const String prefAudioQuality = 'audio_quality';
   static const String prefPlayNotice = 'play_notice_enabled';
   static const String prefAutoSpeaker = 'auto_speaker_enabled';
+  static const String prefAudioSource = 'call_audio_source';
 
   // Storage
   static const String recordingsFolderName = 'recordings';
@@ -51,6 +52,52 @@ enum AudioQuality {
     return AudioQuality.values.firstWhere(
       (q) => q.name == name,
       orElse: () => AudioQuality.medium,
+    );
+  }
+}
+
+/// Supported Android MediaRecorder.AudioSource strategies for call capture.
+enum CallAudioSource {
+  voiceRecognition(
+    key: 'voice_recognition',
+    label: 'Voice Recognition (Recommended)',
+    description: 'Best workaround on Android 10–16 with Accessibility enabled',
+  ),
+  voiceCommunication(
+    key: 'voice_communication',
+    label: 'Voice Communication',
+    description: 'Tuned for call/VoIP audio routing on many MediaTek/Infinix phones',
+  ),
+  voiceCall(
+    key: 'voice_call',
+    label: 'Voice Call (System / Root)',
+    description: 'Captures both call sides directly if device firmware allows it',
+  ),
+  unprocessed(
+    key: 'unprocessed',
+    label: 'Unprocessed',
+    description: 'Raw mic signal without DSP echo/noise muting',
+  ),
+  mic(
+    key: 'mic',
+    label: 'Standard Microphone',
+    description: 'Default mic capture (often muted during calls on Android 10+)',
+  );
+
+  const CallAudioSource({
+    required this.key,
+    required this.label,
+    required this.description,
+  });
+
+  final String key;
+  final String label;
+  final String description;
+
+  static CallAudioSource fromKey(String? key) {
+    return CallAudioSource.values.firstWhere(
+      (s) => s.key == key,
+      orElse: () => CallAudioSource.voiceRecognition,
     );
   }
 }

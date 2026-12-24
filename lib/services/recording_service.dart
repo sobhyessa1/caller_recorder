@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:record/record.dart';
 
@@ -7,19 +8,42 @@ import '../core/constants.dart';
 import '../core/storage_helper.dart';
 import '../domain/models/call_recording.dart';
 
-/// Handles audio recording (AAC/M4A, 44.1kHz, mono) and playing the
-/// pre-recorded consent notice at the start of a call.
+/// Result returned when stopping a recording, including silence diagnostics.
+class RecordingStopResult {
+  const RecordingStopResult({
+    required this.recording,
+    required this.isSilent,
+    required this.maxAmplitude,
+    required this.audioSource,
+  });
+
+  final CallRecording recording;
+  final bool isSilent;
+  final int maxAmplitude;
+  final String audioSource;
+}
+
+/// Handles audio recording (AAC/M4A, mono) using a native Android
+/// `MediaRecorder` channel (for selectable AudioSource + silence detection)
+/// with a fallback to the `record` package, and plays the optional consent
+/// notice.
 class RecordingService {
+  static const MethodChannel _audioChannel =
+      MethodChannel(AppConstants.audioChannel);
+
   final AudioRecorder _recorder = AudioRecorder();
   final AudioPlayer _noticePlayer = AudioPlayer();
 
   bool _isRecording = false;
+  bool _usingNativeRecorder = false;
   bool _isPrepared = false;
   DateTime? _startTime;
   String? _currentFilePath;
   String _currentContactNumber = 'Unknown';
+  String _activeAudioSource = CallAudioSource.voiceRecognition.key;
 
   bool get isRecording => _isRecording;
+  String get activeAudioSource => _activeAudioSource;
 
   /// Pre-warms the notice player when the phone is ringing.
   Future<void> prepareForCall() async {
@@ -38,6 +62,7 @@ class RecordingService {
     required String contactNumber,
     required AudioQuality quality,
     required bool playNotice,
+    CallAudioSource audioSource = CallAudioSource.voiceRecognition,
   }) async {
     if (_isRecording) return;
 
@@ -59,14 +84,30 @@ class RecordingService {
       now,
     );
 
-    final config = RecordConfig(
-      encoder: AudioEncoder.aacLc,
-      bitRate: quality.bitRate,
-      sampleRate: quality.sampleRate,
-      numChannels: 1,
-    );
+    if (Platform.isAndroid) {
+      try {
+        final usedSource = await _audioChannel.invokeMethod<String>(
+          'startNativeRecording',
+          <String, dynamic>{
+            'filePath': filePath,
+            'bitRate': quality.bitRate,
+            'sampleRate': quality.sampleRate,
+            'audioSource': audioSource.key,
+          },
+        );
+        _usingNativeRecorder = true;
+        _activeAudioSource = usedSource ?? audioSource.key;
+      } on MissingPluginException {
+        await _startFallbackRecorder(filePath, quality);
+        _usingNativeRecorder = false;
+        _activeAudioSource = 'mic';
+      }
+    } else {
+      await _startFallbackRecorder(filePath, quality);
+      _usingNativeRecorder = false;
+      _activeAudioSource = 'mic';
+    }
 
-    await _recorder.start(config, path: filePath);
     _isRecording = true;
     _startTime = now;
     _currentFilePath = filePath;
@@ -76,6 +117,19 @@ class RecordingService {
     if (playNotice) {
       await _playConsentNotice();
     }
+  }
+
+  Future<void> _startFallbackRecorder(
+    String filePath,
+    AudioQuality quality,
+  ) async {
+    final config = RecordConfig(
+      encoder: AudioEncoder.aacLc,
+      bitRate: quality.bitRate,
+      sampleRate: quality.sampleRate,
+      numChannels: 1,
+    );
+    await _recorder.start(config, path: filePath);
   }
 
   Future<void> _playConsentNotice() async {
@@ -92,18 +146,36 @@ class RecordingService {
     }
   }
 
-  /// Stops recording and returns the [CallRecording] metadata, or null if
-  /// no recording was active.
-  Future<CallRecording?> stopRecording() async {
+  /// Stops recording and returns the [RecordingStopResult], or null if no
+  /// recording was active.
+  Future<RecordingStopResult?> stopRecording() async {
     if (!_isRecording) return null;
 
-    final path = await _recorder.stop();
+    String? path;
+    bool isSilent = false;
+    int maxAmplitude = -1;
+    String usedSource = _activeAudioSource;
+
+    if (_usingNativeRecorder) {
+      final result = await _audioChannel.invokeMapMethod<String, dynamic>(
+        'stopNativeRecording',
+      );
+      path = result?['filePath'] as String?;
+      isSilent = result?['isSilent'] as bool? ?? false;
+      maxAmplitude = (result?['maxAmplitude'] as num?)?.toInt() ?? 0;
+      usedSource = (result?['audioSource'] as String?) ?? _activeAudioSource;
+    } else {
+      path = await _recorder.stop();
+    }
+
     _isRecording = false;
+    _usingNativeRecorder = false;
     _isPrepared = false;
 
     final endTime = DateTime.now();
     final startTime = _startTime ?? endTime;
-    final durationSeconds = endTime.difference(startTime).inSeconds.clamp(1, 86400);
+    final durationSeconds =
+        endTime.difference(startTime).inSeconds.clamp(1, 86400);
     final finalPath = path ?? _currentFilePath;
 
     _startTime = null;
@@ -114,19 +186,28 @@ class RecordingService {
     final file = File(finalPath);
     final sizeBytes = await file.exists() ? await file.length() : 0;
 
-    return CallRecording(
-      contactName: '',
-      contactNumber: _currentContactNumber,
-      durationSeconds: durationSeconds,
-      timestamp: startTime,
-      filePath: finalPath,
-      fileSizeBytes: sizeBytes,
+    return RecordingStopResult(
+      recording: CallRecording(
+        contactName: '',
+        contactNumber: _currentContactNumber,
+        durationSeconds: durationSeconds,
+        timestamp: startTime,
+        filePath: finalPath,
+        fileSizeBytes: sizeBytes,
+      ),
+      isSilent: isSilent,
+      maxAmplitude: maxAmplitude,
+      audioSource: usedSource,
     );
   }
 
   Future<void> dispose() async {
+    if (_usingNativeRecorder) {
+      try {
+        await _audioChannel.invokeMethod<dynamic>('stopNativeRecording');
+      } catch (_) {}
+    }
     await _recorder.dispose();
     await _noticePlayer.dispose();
   }
 }
-

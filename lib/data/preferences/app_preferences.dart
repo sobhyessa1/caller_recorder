@@ -40,5 +40,12 @@ class AppPreferences {
   Future<void> setAutoSpeakerEnabled(bool value) async {
     await _prefs.setBool(AppConstants.prefAutoSpeaker, value);
   }
+
+  CallAudioSource get audioSource =>
+      CallAudioSource.fromKey(_prefs.getString(AppConstants.prefAudioSource));
+
+  Future<void> setAudioSource(CallAudioSource source) async {
+    await _prefs.setString(AppConstants.prefAudioSource, source.key);
+  }
 }
 

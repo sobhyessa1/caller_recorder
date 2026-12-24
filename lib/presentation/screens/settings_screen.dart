@@ -50,6 +50,34 @@ class SettingsScreen extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _showQualityPicker(context, provider),
           ),
+          ListTile(
+            title: const Text('Audio source (Android workaround)'),
+            subtitle: Text(provider.audioSource.label),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _showAudioSourcePicker(context, provider),
+          ),
+          ListTile(
+            leading: Icon(
+              provider.accessibilityEnabled
+                  ? Icons.check_circle_outline
+                  : Icons.accessibility_new,
+              color: provider.accessibilityEnabled
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.error,
+            ),
+            title: const Text('Accessibility Helper'),
+            subtitle: Text(
+              provider.accessibilityEnabled
+                  ? 'Enabled — helps keep call mic active'
+                  : 'Tap to enable Caller Recorder Helper in Android Settings',
+            ),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: () async {
+              await provider.openAccessibilitySettings();
+              await Future<void>.delayed(const Duration(milliseconds: 500));
+              await provider.refreshAccessibilityStatus();
+            },
+          ),
           const Divider(),
           _SectionHeader(title: 'Storage'),
           ListTile(
@@ -114,6 +142,32 @@ class SettingsScreen extends StatelessWidget {
             onChanged: (selected) {
               if (selected != null) {
                 provider.setAudioQuality(selected);
+              }
+              Navigator.of(ctx).pop();
+            },
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Future<void> _showAudioSourcePicker(
+    BuildContext context,
+    RecordingProvider provider,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Recording Audio Source'),
+        children: CallAudioSource.values.map((source) {
+          return RadioListTile<CallAudioSource>(
+            title: Text(source.label),
+            subtitle: Text(source.description),
+            value: source,
+            groupValue: provider.audioSource,
+            onChanged: (selected) {
+              if (selected != null) {
+                provider.setAudioSource(selected);
               }
               Navigator.of(ctx).pop();
             },

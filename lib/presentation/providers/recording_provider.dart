@@ -46,6 +46,7 @@ class RecordingProvider extends ChangeNotifier {
   String? _activeCallNumber;
   String? _errorMessage;
   int _totalStorageBytes = 0;
+  bool _accessibilityEnabled = false;
   Map<Permission, PermissionStatus> _permissionStatuses = {};
 
   List<CallRecording> get recordings => _recordings;
@@ -55,11 +56,13 @@ class RecordingProvider extends ChangeNotifier {
   String? get activeCallNumber => _activeCallNumber;
   String? get errorMessage => _errorMessage;
   int get totalStorageBytes => _totalStorageBytes;
+  bool get accessibilityEnabled => _accessibilityEnabled;
   Map<Permission, PermissionStatus> get permissionStatuses =>
       _permissionStatuses;
 
   bool get autoRecordEnabled => _preferences.autoRecordEnabled;
   AudioQuality get audioQuality => _preferences.audioQuality;
+  CallAudioSource get audioSource => _preferences.audioSource;
   bool get playNoticeEnabled => _preferences.playNoticeEnabled;
   bool get autoSpeakerEnabled => _preferences.autoSpeakerEnabled;
 
@@ -72,6 +75,7 @@ class RecordingProvider extends ChangeNotifier {
   Future<void> initialize() async {
     _notificationService.init(onStopPressed: stopCurrentRecording);
     await refreshPermissions();
+    await refreshAccessibilityStatus();
     await loadRecordings();
 
     _callSub = _callDetectionService.callEvents.listen(_handleCallEvent);
@@ -92,6 +96,15 @@ class RecordingProvider extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  Future<void> refreshAccessibilityStatus() async {
+    _accessibilityEnabled = await _audioManagerService.isAccessibilityEnabled();
+    notifyListeners();
+  }
+
+  Future<void> openAccessibilitySettings() async {
+    await _audioManagerService.openAccessibilitySettings();
   }
 
   Future<void> loadRecordings() async {
@@ -128,7 +141,11 @@ class RecordingProvider extends ChangeNotifier {
         break;
 
       case CallState.offhook:
-        await _startCallRecording(event.phoneNumber ?? 'Unknown');
+        // Allow Android's telephony audio route to settle before grabbing the mic.
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        if (_callDetectionService.isCallActive && !_isRecording) {
+          await _startCallRecording(event.phoneNumber ?? 'Unknown');
+        }
         break;
 
       case CallState.idle:
@@ -140,10 +157,19 @@ class RecordingProvider extends ChangeNotifier {
   Future<void> _startCallRecording(String contactNumber) async {
     if (_isRecording) return;
 
+    final isManual = contactNumber == 'Manual Test';
     try {
       _errorMessage = null;
-      if (autoSpeakerEnabled && contactNumber != 'Manual Test') {
-        await _audioManagerService.enableSpeakerphone();
+      if (!isManual) {
+        final headsetConnected =
+            await _audioManagerService.isHeadsetConnected();
+        if (headsetConnected) {
+          _errorMessage =
+              'Headset/headphones detected — call audio may be silent unless you disconnect them.';
+        }
+        if (autoSpeakerEnabled && !headsetConnected) {
+          await _audioManagerService.enableSpeakerphone();
+        }
       }
       await _notificationService.startRecordingNotification(
         contactLabel: contactNumber,
@@ -151,7 +177,8 @@ class RecordingProvider extends ChangeNotifier {
       await _recordingService.startRecording(
         contactNumber: contactNumber,
         quality: audioQuality,
-        playNotice: playNoticeEnabled && contactNumber != 'Manual Test',
+        playNotice: playNoticeEnabled && !isManual,
+        audioSource: audioSource,
       );
       _isRecording = true;
       _activeCallNumber = contactNumber;
@@ -170,9 +197,15 @@ class RecordingProvider extends ChangeNotifier {
     if (!_isRecording) return;
 
     try {
-      final recording = await _recordingService.stopRecording();
-      if (recording != null) {
-        await _repository.saveRecording(recording);
+      final result = await _recordingService.stopRecording();
+      if (result != null) {
+        await _repository.saveRecording(result.recording);
+        if (result.isSilent) {
+          _errorMessage =
+              'Recorded audio appears silent (peak: ${result.maxAmplitude}, '
+              'source: ${result.audioSource}). Try another Audio Source or '
+              'enable Accessibility Helper in Settings.';
+        }
       }
     } catch (e) {
       _errorMessage = 'Error saving recording: $e';
@@ -203,6 +236,11 @@ class RecordingProvider extends ChangeNotifier {
 
   Future<void> setAudioQuality(AudioQuality quality) async {
     await _preferences.setAudioQuality(quality);
+    notifyListeners();
+  }
+
+  Future<void> setAudioSource(CallAudioSource source) async {
+    await _preferences.setAudioSource(source);
     notifyListeners();
   }
 
